@@ -1,0 +1,1452 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>国际象棋攻击格分析器</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: rgba(15, 23, 42, 0.86);
+      --panel-2: #111827;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --line: rgba(148, 163, 184, 0.24);
+      --accent: #60a5fa;
+      --light: #f0d9b5;
+      --dark: #b58863;
+      --danger: #ef4444;
+      --safe: #22c55e;
+      --contest: #f59e0b;
+      --selected: #3b82f6;
+      --legal: #2563eb;
+      --shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+        "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(96, 165, 250, 0.20), transparent 34rem),
+        radial-gradient(circle at bottom right, rgba(245, 158, 11, 0.13), transparent 30rem),
+        var(--bg);
+    }
+
+    .app {
+      width: min(1480px, calc(100vw - 28px));
+      margin: 0 auto;
+      padding: 22px 0 28px;
+    }
+
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: clamp(24px, 3vw, 38px);
+      letter-spacing: -0.04em;
+    }
+
+    .sub {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.55;
+      max-width: 760px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(340px, 1fr) minmax(320px, 420px);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .board-card, .side-card {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(14px);
+    }
+
+    .board-card { padding: 18px; }
+
+    .side-card {
+      padding: 18px;
+      position: sticky;
+      top: 16px;
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .toolbar.wide {
+      grid-template-columns: 1.2fr 1fr 1fr;
+      align-items: end;
+    }
+
+    label {
+      display: grid;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    select, input, button {
+      width: 100%;
+      border: 1px solid var(--line);
+      color: var(--text);
+      background: rgba(17, 24, 39, 0.9);
+      border-radius: 14px;
+      padding: 11px 12px;
+      font: inherit;
+      outline: none;
+    }
+
+    input { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; }
+
+    button {
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+      border-color: rgba(96, 165, 250, 0.7);
+      background: rgba(30, 41, 59, 0.94);
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.92), rgba(14, 165, 233, 0.82));
+      border-color: rgba(147, 197, 253, 0.45);
+      font-weight: 700;
+    }
+
+    .toggles {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin: 8px 0 14px;
+    }
+
+    .check {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: rgba(17, 24, 39, 0.72);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 10px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .check input {
+      width: auto;
+      accent-color: var(--accent);
+    }
+
+    .board-wrap {
+      width: min(100%, 78vh, 860px);
+      margin: 0 auto;
+      aspect-ratio: 1 / 1;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid rgba(15, 23, 42, 0.45);
+      box-shadow: 0 18px 52px rgba(0, 0, 0, 0.32);
+      background: #111827;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      width: 100%;
+      height: 100%;
+    }
+
+    .square {
+      position: relative;
+      display: grid;
+      place-items: center;
+      user-select: none;
+      cursor: pointer;
+      isolation: isolate;
+      transition: box-shadow 0.12s ease, filter 0.12s ease;
+    }
+
+    .square.light { background: var(--light); }
+    .square.dark { background: var(--dark); }
+
+    .square:hover { filter: brightness(1.06); }
+
+    .square.attack-danger { box-shadow: inset 0 0 0 4px rgba(239, 68, 68, 0.92); }
+    .square.attack-safe { box-shadow: inset 0 0 0 4px rgba(34, 197, 94, 0.90); }
+    .square.attack-contested { box-shadow: inset 0 0 0 4px rgba(245, 158, 11, 0.96); }
+
+    .square.selected {
+      outline: 4px solid rgba(37, 99, 235, 0.92);
+      outline-offset: -4px;
+    }
+
+    .square.inspected {
+      outline: 4px dashed rgba(255, 255, 255, 0.88);
+      outline-offset: -7px;
+    }
+
+    .square.legal-target::before {
+      content: "";
+      width: 30%;
+      height: 30%;
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.58);
+      position: absolute;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .square.capture-target::before {
+      content: "";
+      width: 82%;
+      height: 82%;
+      border-radius: 999px;
+      border: 5px solid rgba(37, 99, 235, 0.55);
+      position: absolute;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .piece {
+      width: 88%;
+      height: 88%;
+      display: grid;
+      place-items: center;
+      position: relative;
+      z-index: 3;
+      pointer-events: none;
+      filter: drop-shadow(0 6px 5px rgba(15, 23, 42, 0.30));
+    }
+
+    /* 棋子图片适配 */
+    .piece img { 
+      width: 100%; 
+      height: 100%; 
+      display: block;
+      object-fit: contain;
+    }
+
+    .coord {
+      position: absolute;
+      z-index: 4;
+      font-size: clamp(10px, 1.25vw, 13px);
+      font-weight: 800;
+      opacity: 0.7;
+      pointer-events: none;
+      color: rgba(15, 23, 42, 0.82);
+      text-shadow: 0 1px rgba(255, 255, 255, 0.18);
+    }
+
+    .coord.rank { top: 5px; left: 7px; }
+    .coord.file { right: 7px; bottom: 4px; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 9px;
+      border: 1px solid var(--line);
+      background: rgba(17, 24, 39, 0.55);
+      border-radius: 999px;
+    }
+
+    .chip {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      display: inline-block;
+      background: transparent;
+    }
+
+    .chip.red { border: 3px solid var(--danger); }
+    .chip.green { border: 3px solid var(--safe); }
+    .chip.orange { border: 3px solid var(--contest); }
+
+    .section {
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+      margin-top: 14px;
+    }
+
+    .section:first-child {
+      border-top: 0;
+      margin-top: 0;
+      padding-top: 0;
+    }
+
+    .section h2 {
+      font-size: 16px;
+      margin: 0 0 10px;
+    }
+
+    .status {
+      display: grid;
+      gap: 8px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .status strong { color: var(--text); }
+
+    .fen-row {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .fen-row input { flex: 1; min-width: 0; }
+    .fen-row button { width: 88px; }
+
+    .inspector {
+      display: grid;
+      gap: 12px;
+    }
+
+    .square-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(17, 24, 39, 0.58);
+    }
+
+    .badge {
+      font-size: 12px;
+      color: #111827;
+      background: #e5e7eb;
+      border-radius: 999px;
+      padding: 4px 8px;
+      font-weight: 800;
+    }
+
+    .attacker-group {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+      background: rgba(17, 24, 39, 0.45);
+    }
+
+    .attacker-head {
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--line);
+      font-weight: 800;
+    }
+
+    .attacker-head.white { color: #f8fafc; }
+    .attacker-head.black { color: #d1d5db; }
+
+    .attacker-list { display: grid; }
+
+    .attacker-row {
+      display: grid;
+      grid-template-columns: 38px 1fr auto;
+      align-items: center;
+      gap: 9px;
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      color: var(--muted);
+      min-height: 50px;
+    }
+
+    .attacker-row:last-child { border-bottom: 0; }
+
+    .mini-piece {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+    }
+
+    /* 小棋子图片适配 */
+    .mini-piece img { 
+      width: 34px; 
+      height: 34px; 
+      display: block; 
+      object-fit: contain;
+    }
+
+    .empty {
+      color: var(--muted);
+      padding: 12px;
+      line-height: 1.5;
+    }
+
+    .history {
+      max-height: 210px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(17, 24, 39, 0.45);
+      padding: 8px;
+      display: grid;
+      gap: 6px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      font-size: 13px;
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .toast {
+      min-height: 22px;
+      color: #fde68a;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    @media (max-width: 1040px) {
+      .layout { grid-template-columns: 1fr; }
+      .side-card { position: static; }
+      .toolbar, .toolbar.wide, .toggles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 620px) {
+      .app { width: min(100vw - 14px, 1480px); padding-top: 10px; }
+      header { display: block; }
+      .board-card, .side-card { padding: 12px; border-radius: 18px; }
+      .toolbar, .toolbar.wide, .toggles { grid-template-columns: 1fr; }
+      .fen-row { display: grid; }
+      .fen-row button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div>
+        <h1>国象分析器</h1>
+        <p class="sub">
+          此网站由抖音勿语使用ChatGPT开发 开源免费 如遇BUG可在抖音私信反馈
+          <a href=" https://v.douyin.com/BYXcFPQFsR8/" target="_blank" style="color:var(--accent); text-decoration:none; margin-left:6px;">👉 抖音主页</a>
+        </p>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section class="board-card">
+        <div class="toolbar wide">
+          <label>
+            我方视角
+            <select id="mySide">
+              <option value="w">白方</option>
+              <option value="b">黑方</option>
+            </select>
+          </label>
+          <label>
+            棋盘朝向
+            <select id="orientation">
+              <option value="w">白方在下</option>
+              <option value="b">黑方在下</option>
+            </select>
+          </label>
+          <label>
+            走法提示
+            <select id="moveHint">
+              <option value="on">开启</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="toolbar">
+          <button id="resetBtn" class="primary">重置开局</button>
+          <button id="undoBtn">悔棋</button>
+          <button id="flipBtn">翻转棋盘</button>
+          <button id="copyFenBtn">复制 FEN</button>
+        </div>
+
+        <div class="toggles">
+          <label class="check"><input id="dangerToggle" type="checkbox" checked>危险红格</label>
+          <label class="check"><input id="safeToggle" type="checkbox" checked>安全绿格</label>
+          <label class="check"><input id="contestToggle" type="checkbox" checked>争夺橙格</label>
+          <label class="check"><input id="coordToggle" type="checkbox" checked>坐标</label>
+        </div>
+
+        <div class="board-wrap">
+          <div id="board" class="board" aria-label="Chess board"></div>
+        </div>
+
+        <div class="legend">
+          <span><i class="chip red"></i>敌方可攻击：危险格</span>
+          <span><i class="chip green"></i>我方可攻击：安全格</span>
+          <span><i class="chip orange"></i>双方都可攻击：争夺格</span>
+          <span>左键走棋，右键分析格子</span>
+        </div>
+      </section>
+
+      <aside class="side-card">
+        <div class="section">
+          <h2>局面状态</h2>
+          <div id="status" class="status"></div>
+          <div class="toast" id="toast"></div>
+        </div>
+
+        <div class="section">
+          <h2>FEN</h2>
+          <div class="fen-row">
+            <input id="fenInput" spellcheck="false" aria-label="FEN 输入框" />
+            <button id="loadFenBtn">导入</button>
+          </div>
+          <p class="hint">支持标准国际象棋规则 可导入FEN</p>
+        </div>
+
+        <div class="section">
+          <h2>右键格子分析</h2>
+          <div id="inspector" class="inspector">
+            <p class="empty">右键棋盘任意格子 可在这里显示详细信息</p>
+          </div>
+        </div>
+
+        <div class="section">
+          <h2>走棋记录</h2>
+          <div id="history" class="history"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    "use strict";
+
+    const FILES = "abcdefgh";
+    const WHITE = "w";
+    const BLACK = "b";
+    const EMPTY = null;
+    const PIECE_NAMES = {
+      p: "兵", n: "马", b: "象", r: "车", q: "后", k: "王"
+    };
+    const PIECE_LETTERS = {
+      p: "", n: "N", b: "B", r: "R", q: "Q", k: "K"
+    };
+    const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+    const els = {
+      board: document.getElementById("board"),
+      mySide: document.getElementById("mySide"),
+      orientation: document.getElementById("orientation"),
+      moveHint: document.getElementById("moveHint"),
+      dangerToggle: document.getElementById("dangerToggle"),
+      safeToggle: document.getElementById("safeToggle"),
+      contestToggle: document.getElementById("contestToggle"),
+      coordToggle: document.getElementById("coordToggle"),
+      status: document.getElementById("status"),
+      toast: document.getElementById("toast"),
+      fenInput: document.getElementById("fenInput"),
+      inspector: document.getElementById("inspector"),
+      history: document.getElementById("history"),
+      resetBtn: document.getElementById("resetBtn"),
+      undoBtn: document.getElementById("undoBtn"),
+      flipBtn: document.getElementById("flipBtn"),
+      copyFenBtn: document.getElementById("copyFenBtn"),
+      loadFenBtn: document.getElementById("loadFenBtn")
+    };
+
+    let state = createEmptyState();
+    let selected = null;
+    let legalForSelected = [];
+    let inspected = null;
+
+    function createEmptyState() {
+      return {
+        board: Array(64).fill(EMPTY),
+        turn: WHITE,
+        castle: { K: false, Q: false, k: false, q: false },
+        ep: null,
+        halfmove: 0,
+        fullmove: 1,
+        history: [],
+        moveLog: []
+      };
+    }
+
+    function clonePiece(piece) {
+      return piece ? { t: piece.t, c: piece.c } : null;
+    }
+
+    function cloneBoard(board) {
+      return board.map(clonePiece);
+    }
+
+    function snapshot() {
+      return {
+        board: cloneBoard(state.board),
+        turn: state.turn,
+        castle: { ...state.castle },
+        ep: state.ep,
+        halfmove: state.halfmove,
+        fullmove: state.fullmove,
+        moveLog: [...state.moveLog]
+      };
+    }
+
+    function restore(snap) {
+      state.board = cloneBoard(snap.board);
+      state.turn = snap.turn;
+      state.castle = { ...snap.castle };
+      state.ep = snap.ep;
+      state.halfmove = snap.halfmove;
+      state.fullmove = snap.fullmove;
+      state.moveLog = [...snap.moveLog];
+    }
+
+    function colorName(color) {
+      return color === WHITE ? "白方" : "黑方";
+    }
+
+    function enemyOf(color) {
+      return color === WHITE ? BLACK : WHITE;
+    }
+
+    function pieceName(piece) {
+      return `${colorName(piece.c)}${PIECE_NAMES[piece.t]}`;
+    }
+
+    function idx(row, col) {
+      return row * 8 + col;
+    }
+
+    function rowOf(index) {
+      return Math.floor(index / 8);
+    }
+
+    function colOf(index) {
+      return index % 8;
+    }
+
+    function onBoard(row, col) {
+      return row >= 0 && row < 8 && col >= 0 && col < 8;
+    }
+
+    function algebraic(index) {
+      return FILES[colOf(index)] + (8 - rowOf(index));
+    }
+
+    function indexFromAlgebraic(square) {
+      if (!/^[a-h][1-8]$/.test(square)) return null;
+      const col = FILES.indexOf(square[0]);
+      const row = 8 - Number(square[1]);
+      return idx(row, col);
+    }
+
+    function isLightSquare(index) {
+      return (rowOf(index) + colOf(index)) % 2 === 0;
+    }
+
+    function loadFEN(fen) {
+      const parts = fen.trim().split(/\s+/);
+      if (parts.length < 4) throw new Error("FEN 至少需要包含：棋子、行棋方、易位权利、吃过路兵目标。");
+      const rows = parts[0].split("/");
+      if (rows.length !== 8) throw new Error("FEN 棋盘部分必须有 8 行。");
+
+      const next = createEmptyState();
+
+      rows.forEach((rowText, r) => {
+        let c = 0;
+        for (const ch of rowText) {
+          if (/\d/.test(ch)) {
+            c += Number(ch);
+          } else {
+            const lower = ch.toLowerCase();
+            if (!"pnbrqk".includes(lower)) throw new Error(`无法识别棋子：${ch}`);
+            if (c > 7) throw new Error("FEN 某一行超过 8 格。");
+            next.board[idx(r, c)] = { t: lower, c: ch === lower ? BLACK : WHITE };
+            c += 1;
+          }
+        }
+        if (c !== 8) throw new Error("FEN 每一行都必须正好 8 格。");
+      });
+
+      if (!["w", "b"].includes(parts[1])) throw new Error("行棋方必须是 w 或 b。");
+      next.turn = parts[1];
+
+      next.castle = { K: false, Q: false, k: false, q: false };
+      if (parts[2] !== "-") {
+        for (const ch of parts[2]) {
+          if (!"KQkq".includes(ch)) throw new Error("易位权利只能包含 KQkq 或 -。");
+          next.castle[ch] = true;
+        }
+      }
+
+      next.ep = parts[3] === "-" ? null : indexFromAlgebraic(parts[3]);
+      if (parts[3] !== "-" && next.ep === null) throw new Error("吃过路兵目标格格式错误。");
+
+      next.halfmove = parts[4] ? Math.max(0, parseInt(parts[4], 10) || 0) : 0;
+      next.fullmove = parts[5] ? Math.max(1, parseInt(parts[5], 10) || 1) : 1;
+
+      state = next;
+      selected = null;
+      legalForSelected = [];
+      inspected = null;
+      setToast("FEN 已导入。");
+      render();
+    }
+
+    function getFEN() {
+      const rows = [];
+      for (let r = 0; r < 8; r += 1) {
+        let row = "";
+        let empty = 0;
+        for (let c = 0; c < 8; c += 1) {
+          const piece = state.board[idx(r, c)];
+          if (!piece) {
+            empty += 1;
+          } else {
+            if (empty) {
+              row += String(empty);
+              empty = 0;
+            }
+            const letter = piece.t === "n" ? "n" : piece.t;
+            row += piece.c === WHITE ? letter.toUpperCase() : letter;
+          }
+        }
+        if (empty) row += String(empty);
+        rows.push(row);
+      }
+      const castle = ["K", "Q", "k", "q"].filter(k => state.castle[k]).join("") || "-";
+      const ep = state.ep === null ? "-" : algebraic(state.ep);
+      return `${rows.join("/")} ${state.turn} ${castle} ${ep} ${state.halfmove} ${state.fullmove}`;
+    }
+
+    function attackedSquaresFrom(from, piece, board) {
+      const attacks = [];
+      const r = rowOf(from);
+      const c = colOf(from);
+
+      if (piece.t === "p") {
+        const dr = piece.c === WHITE ? -1 : 1;
+        for (const dc of [-1, 1]) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (onBoard(nr, nc)) attacks.push(idx(nr, nc));
+        }
+        return attacks;
+      }
+
+      if (piece.t === "n") {
+        const jumps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+        for (const [dr, dc] of jumps) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (onBoard(nr, nc)) attacks.push(idx(nr, nc));
+        }
+        return attacks;
+      }
+
+      if (piece.t === "k") {
+        for (let dr = -1; dr <= 1; dr += 1) {
+          for (let dc = -1; dc <= 1; dc += 1) {
+            if (dr === 0 && dc === 0) continue;
+            const nr = r + dr;
+            const nc = c + dc;
+            if (onBoard(nr, nc)) attacks.push(idx(nr, nc));
+          }
+        }
+        return attacks;
+      }
+
+      const directions = [];
+      if (piece.t === "b" || piece.t === "q") directions.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+      if (piece.t === "r" || piece.t === "q") directions.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+
+      for (const [dr, dc] of directions) {
+        let nr = r + dr;
+        let nc = c + dc;
+        while (onBoard(nr, nc)) {
+          const target = idx(nr, nc);
+          attacks.push(target);
+          if (board[target]) break;
+          nr += dr;
+          nc += dc;
+        }
+      }
+      return attacks;
+    }
+
+    function computeAttackSet(color, board = state.board) {
+      const set = new Set();
+      for (let i = 0; i < 64; i += 1) {
+        const piece = board[i];
+        if (!piece || piece.c !== color) continue;
+        for (const sq of attackedSquaresFrom(i, piece, board)) set.add(sq);
+      }
+      return set;
+    }
+
+    function attackersOf(square, color, board = state.board) {
+      const attackers = [];
+      for (let i = 0; i < 64; i += 1) {
+        const piece = board[i];
+        if (!piece || piece.c !== color) continue;
+        if (attackedSquaresFrom(i, piece, board).includes(square)) {
+          attackers.push({ from: i, piece });
+        }
+      }
+      attackers.sort((a, b) => a.from - b.from);
+      return attackers;
+    }
+
+    function squareAttackedBy(square, color, board = state.board) {
+      return attackersOf(square, color, board).length > 0;
+    }
+
+    function findKing(color, board = state.board) {
+      for (let i = 0; i < 64; i += 1) {
+        const piece = board[i];
+        if (piece && piece.c === color && piece.t === "k") return i;
+      }
+      return null;
+    }
+
+    function isKingInCheck(color, board = state.board) {
+      const king = findKing(color, board);
+      if (king === null) return true;
+      return squareAttackedBy(king, enemyOf(color), board);
+    }
+
+    function addMove(moves, board, from, to, extra = {}) {
+      const piece = board[from];
+      const target = board[to];
+      if (target && target.c === piece.c) return;
+      moves.push({ from, to, piece: clonePiece(piece), capture: clonePiece(target), ...extra });
+    }
+
+    function pseudoMovesForPiece(from, board = state.board, includeCastle = true) {
+      const moves = [];
+      const piece = board[from];
+      if (!piece) return moves;
+
+      const r = rowOf(from);
+      const c = colOf(from);
+
+      if (piece.t === "p") {
+        const dr = piece.c === WHITE ? -1 : 1;
+        const startRow = piece.c === WHITE ? 6 : 1;
+        const promotionRow = piece.c === WHITE ? 0 : 7;
+
+        const oneR = r + dr;
+        if (onBoard(oneR, c)) {
+          const one = idx(oneR, c);
+          if (!board[one]) {
+            if (oneR === promotionRow) {
+              for (const promo of ["q", "r", "b", "n"]) addMove(moves, board, from, one, { promotion: promo });
+            } else {
+              addMove(moves, board, from, one);
+              const twoR = r + dr * 2;
+              const two = idx(twoR, c);
+              if (r === startRow && !board[two]) addMove(moves, board, from, two, { doublePawn: true });
+            }
+          }
+        }
+
+        for (const dc of [-1, 1]) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (!onBoard(nr, nc)) continue;
+          const to = idx(nr, nc);
+          const target = board[to];
+          if (target && target.c !== piece.c) {
+            if (nr === promotionRow) {
+              for (const promo of ["q", "r", "b", "n"]) addMove(moves, board, from, to, { promotion: promo });
+            } else {
+              addMove(moves, board, from, to);
+            }
+          }
+          if (state.ep !== null && to === state.ep) {
+            const capturedPawn = idx(r, nc);
+            const epPiece = board[capturedPawn];
+            if (epPiece && epPiece.t === "p" && epPiece.c !== piece.c) {
+              moves.push({
+                from,
+                to,
+                piece: clonePiece(piece),
+                capture: clonePiece(epPiece),
+                enPassant: true,
+                enPassantCapture: capturedPawn
+              });
+            }
+          }
+        }
+        return moves;
+      }
+
+      if (piece.t === "n") {
+        const jumps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+        for (const [dr, dc] of jumps) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (onBoard(nr, nc)) addMove(moves, board, from, idx(nr, nc));
+        }
+        return moves;
+      }
+
+      if (piece.t === "b" || piece.t === "r" || piece.t === "q") {
+        const directions = [];
+        if (piece.t === "b" || piece.t === "q") directions.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+        if (piece.t === "r" || piece.t === "q") directions.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+
+        for (const [dr, dc] of directions) {
+          let nr = r + dr;
+          let nc = c + dc;
+          while (onBoard(nr, nc)) {
+            const to = idx(nr, nc);
+            const target = board[to];
+            if (!target) {
+              addMove(moves, board, from, to);
+            } else {
+              if (target.c !== piece.c) addMove(moves, board, from, to);
+              break;
+            }
+            nr += dr;
+            nc += dc;
+          }
+        }
+        return moves;
+      }
+
+      if (piece.t === "k") {
+        for (let dr = -1; dr <= 1; dr += 1) {
+          for (let dc = -1; dc <= 1; dc += 1) {
+            if (dr === 0 && dc === 0) continue;
+            const nr = r + dr;
+            const nc = c + dc;
+            if (onBoard(nr, nc)) addMove(moves, board, from, idx(nr, nc));
+          }
+        }
+
+        if (includeCastle) {
+          addCastlingMoves(moves, from, board, piece.c);
+        }
+        return moves;
+      }
+
+      return moves;
+    }
+
+    function addCastlingMoves(moves, from, board, color) {
+      const enemy = enemyOf(color);
+
+      if (color === WHITE && from === indexFromAlgebraic("e1")) {
+        if (
+          state.castle.K &&
+          hasPieceAt("h1", "r", WHITE, board) &&
+          !board[indexFromAlgebraic("f1")] &&
+          !board[indexFromAlgebraic("g1")] &&
+          !isKingInCheck(WHITE, board) &&
+          !squareAttackedBy(indexFromAlgebraic("f1"), enemy, board) &&
+          !squareAttackedBy(indexFromAlgebraic("g1"), enemy, board)
+        ) addMove(moves, board, from, indexFromAlgebraic("g1"), { castle: "K" });
+
+        if (
+          state.castle.Q &&
+          hasPieceAt("a1", "r", WHITE, board) &&
+          !board[indexFromAlgebraic("d1")] &&
+          !board[indexFromAlgebraic("c1")] &&
+          !board[indexFromAlgebraic("b1")] &&
+          !isKingInCheck(WHITE, board) &&
+          !squareAttackedBy(indexFromAlgebraic("d1"), enemy, board) &&
+          !squareAttackedBy(indexFromAlgebraic("c1"), enemy, board)
+        ) addMove(moves, board, from, indexFromAlgebraic("c1"), { castle: "Q" });
+      }
+
+      if (color === BLACK && from === indexFromAlgebraic("e8")) {
+        if (
+          state.castle.k &&
+          hasPieceAt("h8", "r", BLACK, board) &&
+          !board[indexFromAlgebraic("f8")] &&
+          !board[indexFromAlgebraic("g8")] &&
+          !isKingInCheck(BLACK, board) &&
+          !squareAttackedBy(indexFromAlgebraic("f8"), enemy, board) &&
+          !squareAttackedBy(indexFromAlgebraic("g8"), enemy, board)
+        ) addMove(moves, board, from, indexFromAlgebraic("g8"), { castle: "k" });
+
+        if (
+          state.castle.q &&
+          hasPieceAt("a8", "r", BLACK, board) &&
+          !board[indexFromAlgebraic("d8")] &&
+          !board[indexFromAlgebraic("c8")] &&
+          !board[indexFromAlgebraic("b8")] &&
+          !isKingInCheck(BLACK, board) &&
+          !squareAttackedBy(indexFromAlgebraic("d8"), enemy, board) &&
+          !squareAttackedBy(indexFromAlgebraic("c8"), enemy, board)
+        ) addMove(moves, board, from, indexFromAlgebraic("c8"), { castle: "q" });
+      }
+    }
+
+    function hasPieceAt(square, type, color, board = state.board) {
+      const piece = board[indexFromAlgebraic(square)];
+      return !!piece && piece.t === type && piece.c === color;
+    }
+
+    function applyMoveToBoard(board, move) {
+      const moving = clonePiece(board[move.from]);
+      board[move.from] = null;
+
+      if (move.enPassant && typeof move.enPassantCapture === "number") {
+        board[move.enPassantCapture] = null;
+      }
+
+      if (move.castle) {
+        if (move.castle === "K") {
+          board[indexFromAlgebraic("f1")] = board[indexFromAlgebraic("h1")];
+          board[indexFromAlgebraic("h1")] = null;
+        } else if (move.castle === "Q") {
+          board[indexFromAlgebraic("d1")] = board[indexFromAlgebraic("a1")];
+          board[indexFromAlgebraic("a1")] = null;
+        } else if (move.castle === "k") {
+          board[indexFromAlgebraic("f8")] = board[indexFromAlgebraic("h8")];
+          board[indexFromAlgebraic("h8")] = null;
+        } else if (move.castle === "q") {
+          board[indexFromAlgebraic("d8")] = board[indexFromAlgebraic("a8")];
+          board[indexFromAlgebraic("a8")] = null;
+        }
+      }
+
+      if (move.promotion) moving.t = move.promotion;
+      board[move.to] = moving;
+      return board;
+    }
+
+    function legalMovesForPiece(from) {
+      const piece = state.board[from];
+      if (!piece) return [];
+      const pseudo = pseudoMovesForPiece(from, state.board, true);
+      return pseudo.filter(move => {
+        const boardCopy = cloneBoard(state.board);
+        applyMoveToBoard(boardCopy, move);
+        return !isKingInCheck(piece.c, boardCopy);
+      });
+    }
+
+    function allLegalMoves(color) {
+      const moves = [];
+      for (let i = 0; i < 64; i += 1) {
+        const piece = state.board[i];
+        if (piece && piece.c === color) moves.push(...legalMovesForPiece(i));
+      }
+      return moves;
+    }
+
+    function choosePromotion(move) {
+      if (!move.promotion) return move;
+      const answer = (window.prompt("升变为：Q 后 / R 车 / B 象 / N 马", "Q") || "Q").trim().toLowerCase();
+      const map = { q: "q", r: "r", b: "b", n: "n", "后": "q", "车": "r", "象": "b", "马": "n" };
+      move.promotion = map[answer] || "q";
+      return move;
+    }
+
+    function makeMove(move) {
+      const moving = state.board[move.from];
+      if (!moving) return;
+
+      const finalMove = choosePromotion({ ...move });
+      const snap = snapshot();
+      state.history.push(snap);
+
+      const wasCapture = !!state.board[finalMove.to] || finalMove.enPassant;
+      applyMoveToBoard(state.board, finalMove);
+      updateCastlingRights(finalMove, moving);
+      state.ep = null;
+
+      if (moving.t === "p" && Math.abs(rowOf(finalMove.to) - rowOf(finalMove.from)) === 2) {
+        const middleRow = (rowOf(finalMove.to) + rowOf(finalMove.from)) / 2;
+        state.ep = idx(middleRow, colOf(finalMove.from));
+      }
+
+      state.halfmove = moving.t === "p" || wasCapture ? 0 : state.halfmove + 1;
+      if (state.turn === BLACK) state.fullmove += 1;
+
+      const notation = buildNotation(finalMove, moving, wasCapture);
+      state.moveLog.push(notation);
+      state.turn = enemyOf(state.turn);
+      selected = null;
+      legalForSelected = [];
+      inspected = finalMove.to;
+      setToast("");
+      render();
+    }
+
+    function updateCastlingRights(move, movingPieceBeforeMove) {
+      const from = algebraic(move.from);
+      const to = algebraic(move.to);
+
+      if (movingPieceBeforeMove.t === "k") {
+        if (movingPieceBeforeMove.c === WHITE) {
+          state.castle.K = false;
+          state.castle.Q = false;
+        } else {
+          state.castle.k = false;
+          state.castle.q = false;
+        }
+      }
+
+      if (movingPieceBeforeMove.t === "r") {
+        if (from === "h1") state.castle.K = false;
+        if (from === "a1") state.castle.Q = false;
+        if (from === "h8") state.castle.k = false;
+        if (from === "a8") state.castle.q = false;
+      }
+
+      if (to === "h1") state.castle.K = false;
+      if (to === "a1") state.castle.Q = false;
+      if (to === "h8") state.castle.k = false;
+      if (to === "a8") state.castle.q = false;
+    }
+
+    function buildNotation(move, movingPiece, wasCapture) {
+      if (move.castle === "K" || move.castle === "k") return `${state.fullmove}. ${colorName(state.turn)} O-O`;
+      if (move.castle === "Q" || move.castle === "q") return `${state.fullmove}. ${colorName(state.turn)} O-O-O`;
+
+      const pieceLetter = PIECE_LETTERS[movingPiece.t];
+      const capture = wasCapture ? "x" : "-";
+      const promo = move.promotion ? `=${PIECE_LETTERS[move.promotion] || "Q"}` : "";
+      return `${state.fullmove}. ${colorName(state.turn)} ${pieceLetter}${algebraic(move.from)}${capture}${algebraic(move.to)}${promo}`;
+    }
+
+    function selectSquare(index) {
+      const piece = state.board[index];
+
+      if (selected !== null) {
+        const chosen = legalForSelected.find(m => m.to === index);
+        if (chosen) {
+          makeMove(chosen);
+          return;
+        }
+      }
+
+      if (piece && piece.c === state.turn) {
+        selected = index;
+        legalForSelected = legalMovesForPiece(index);
+      } else {
+        selected = null;
+        legalForSelected = [];
+      }
+      inspected = index;
+      render();
+    }
+
+    function render() {
+      renderBoard();
+      renderStatus();
+      renderFen();
+      renderHistory();
+      if (inspected !== null) renderInspector(inspected);
+    }
+
+    function renderBoard() {
+      const my = els.mySide.value;
+      const enemy = enemyOf(my);
+      const myAttacks = computeAttackSet(my);
+      const enemyAttacks = computeAttackSet(enemy);
+      const legalTargets = new Map();
+      for (const move of legalForSelected) legalTargets.set(move.to, move);
+
+      const orientation = els.orientation.value;
+      const rows = orientation === WHITE ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+      const cols = orientation === WHITE ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+
+      els.board.innerHTML = "";
+      for (const r of rows) {
+        for (const c of cols) {
+          const index = idx(r, c);
+          const square = document.createElement("div");
+          square.className = `square ${isLightSquare(index) ? "light" : "dark"}`;
+          square.dataset.index = String(index);
+          square.setAttribute("role", "button");
+          square.setAttribute("aria-label", algebraic(index));
+
+          const mine = myAttacks.has(index);
+          const theirs = enemyAttacks.has(index);
+          if (mine && theirs && els.contestToggle.checked) square.classList.add("attack-contested");
+          else if (theirs && els.dangerToggle.checked) square.classList.add("attack-danger");
+          else if (mine && els.safeToggle.checked) square.classList.add("attack-safe");
+
+          if (selected === index) square.classList.add("selected");
+          if (inspected === index) square.classList.add("inspected");
+
+          const legal = legalTargets.get(index);
+          if (els.moveHint.value === "on" && legal) {
+            square.classList.add(state.board[index] || legal.enPassant ? "capture-target" : "legal-target");
+          }
+
+          if (els.coordToggle.checked) {
+            if (c === cols[0]) {
+              const rank = document.createElement("span");
+              rank.className = "coord rank";
+              rank.textContent = String(8 - r);
+              square.appendChild(rank);
+            }
+            if (r === rows[rows.length - 1]) {
+              const file = document.createElement("span");
+              file.className = "coord file";
+              file.textContent = FILES[c];
+              square.appendChild(file);
+            }
+          }
+
+          const piece = state.board[index];
+          if (piece) {
+            const pieceWrap = document.createElement("div");
+            pieceWrap.className = "piece";
+            pieceWrap.innerHTML = pieceSVG(piece);
+            square.appendChild(pieceWrap);
+          }
+
+          square.addEventListener("click", () => selectSquare(index));
+          square.addEventListener("contextmenu", event => {
+            event.preventDefault();
+            inspected = index;
+            render();
+          });
+
+          els.board.appendChild(square);
+        }
+      }
+    }
+
+    function renderStatus() {
+      const legal = allLegalMoves(state.turn);
+      const inCheck = isKingInCheck(state.turn);
+      const my = els.mySide.value;
+      const enemy = enemyOf(my);
+      const myAttacks = computeAttackSet(my);
+      const enemyAttacks = computeAttackSet(enemy);
+      let contested = 0;
+      for (const sq of myAttacks) if (enemyAttacks.has(sq)) contested += 1;
+
+      let resultText = "对局进行中";
+      if (legal.length === 0 && inCheck) resultText = `${colorName(state.turn)}被将死`;
+      if (legal.length === 0 && !inCheck) resultText = "逼和：无合法着法但未被将军";
+      if (state.halfmove >= 100) resultText = "可按 50 回合规则判和";
+
+      els.status.innerHTML = `
+        <div>当前行棋：<strong>${colorName(state.turn)}</strong>${inCheck ? " <strong>（被将军）</strong>" : ""}</div>
+        <div>局面判断：<strong>${resultText}</strong></div>
+        <div>合法着法数：<strong>${legal.length}</strong></div>
+        <div>我方攻击格：<strong>${myAttacks.size}</strong>，敌方攻击格：<strong>${enemyAttacks.size}</strong>，争夺格：<strong>${contested}</strong></div>
+      `;
+    }
+
+    function renderFen() {
+      els.fenInput.value = getFEN();
+    }
+
+    function renderHistory() {
+      if (state.moveLog.length === 0) {
+        els.history.innerHTML = `<span>暂无走棋。</span>`;
+        return;
+      }
+      els.history.innerHTML = state.moveLog.map(item => `<div>${escapeHTML(item)}</div>`).join("");
+      els.history.scrollTop = els.history.scrollHeight;
+    }
+
+    function renderInspector(square) {
+      const piece = state.board[square];
+      const whiteAttackers = attackersOf(square, WHITE);
+      const blackAttackers = attackersOf(square, BLACK);
+      const my = els.mySide.value;
+      const squareTag = algebraic(square);
+      const relation = whiteAttackers.length && blackAttackers.length
+        ? "双方争夺"
+        : (attackersOf(square, enemyOf(my)).length ? "敌方危险" : (attackersOf(square, my).length ? "我方安全" : "暂未被攻击"));
+
+      els.inspector.innerHTML = `
+        <div class="square-title">
+          <div>
+            <strong>${squareTag}</strong>
+            <div class="hint">${piece ? `当前棋子：${pieceName(piece)}` : "当前为空格"}</div>
+          </div>
+          <span class="badge">${relation}</span>
+        </div>
+        ${attackerGroupHTML(WHITE, whiteAttackers)}
+        ${attackerGroupHTML(BLACK, blackAttackers)}
+      `;
+    }
+
+    function attackerGroupHTML(color, attackers) {
+      const cls = color === WHITE ? "white" : "black";
+      const rows = attackers.length
+        ? attackers.map(({ from, piece }) => `
+            <div class="attacker-row">
+              <span class="mini-piece">${pieceSVG(piece)}</span>
+              <span>${pieceName(piece)} 可以攻击到该格</span>
+              <strong>${algebraic(from)}</strong>
+            </div>
+          `).join("")
+        : `<div class="empty">${colorName(color)}没有棋子攻击到该格。</div>`;
+
+      const summary = summarizeAttackers(attackers);
+      return `
+        <div class="attacker-group">
+          <div class="attacker-head ${cls}">
+            <span>${colorName(color)}攻击者</span>
+            <span>${attackers.length} 个${summary ? `：${summary}` : ""}</span>
+          </div>
+          <div class="attacker-list">${rows}</div>
+        </div>
+      `;
+    }
+
+    function summarizeAttackers(attackers) {
+      if (!attackers.length) return "";
+      const counts = {};
+      for (const a of attackers) counts[a.piece.t] = (counts[a.piece.t] || 0) + 1;
+      const order = ["k", "q", "r", "b", "n", "p"];
+      return order
+        .filter(t => counts[t])
+        .map(t => `${PIECE_NAMES[t]}×${counts[t]}`)
+        .join("、");
+    }
+
+    // 核心修改：替换内联SVG为外部文件加载
+    function pieceSVG(piece) {
+      // 拼接对应文件名：颜色首字母+大写棋子类型
+      const fileName = `${piece.c}${piece.t.toUpperCase()}.svg`;
+      // 棋子文件路径，和html同级的iamge文件夹
+      const filePath = `./iamge/${fileName}`;
+      // 返回img标签，增加加载失败兜底
+      return `<img 
+        src="${filePath}" 
+        alt="${pieceName(piece)}" 
+        onerror="this.style.display='none';this.parentElement.innerHTML='${piece.t.toUpperCase()}'"
+      />`;
+    }
+
+    function escapeHTML(text) {
+      return String(text).replace(/[&<>"']/g, ch => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+      }[ch]));
+    }
+
+    function setToast(message) {
+      els.toast.textContent = message || "";
+    }
+
+    function resetGame() {
+      loadFEN(START_FEN);
+      state.history = [];
+      state.moveLog = [];
+      selected = null;
+      legalForSelected = [];
+      inspected = null;
+      setToast("已重置为标准开局。");
+      render();
+    }
+
+    function undo() {
+      const snap = state.history.pop();
+      if (!snap) {
+        setToast("没有可悔的棋。");
+        return;
+      }
+      restore(snap);
+      selected = null;
+      legalForSelected = [];
+      inspected = null;
+      setToast("已悔棋。");
+      render();
+    }
+
+    function copyFEN() {
+      const fen = getFEN();
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(fen).then(() => setToast("FEN 已复制。")).catch(() => fallbackCopyFen());
+      } else {
+        fallbackCopyFen();
+      }
+    }
+
+    function fallbackCopyFen() {
+      els.fenInput.focus();
+      els.fenInput.select();
+      try {
+        document.execCommand("copy");
+        setToast("FEN 已复制。");
+      } catch {
+        setToast("请手动复制 FEN 输入框内容。");
+      }
+    }
+
+    function bindUI() {
+      for (const control of [
+        els.mySide, els.orientation, els.moveHint, els.dangerToggle, els.safeToggle,
+        els.contestToggle, els.coordToggle
+      ]) {
+        control.addEventListener("change", render);
+      }
+
+      els.resetBtn.addEventListener("click", resetGame);
+      els.undoBtn.addEventListener("click", undo);
+      els.flipBtn.addEventListener("click", () => {
+        els.orientation.value = els.orientation.value === WHITE ? BLACK : WHITE;
+        render();
+      });
+      els.copyFenBtn.addEventListener("click", copyFEN);
+      els.loadFenBtn.addEventListener("click", () => {
+        try {
+          loadFEN(els.fenInput.value);
+        } catch (err) {
+          setToast(err.message || "FEN 导入失败。");
+        }
+      });
+
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+          selected = null;
+          legalForSelected = [];
+          render();
+        }
+      });
+    }
+
+    bindUI();
+    loadFEN(START_FEN);
+    setToast("已加载标准开局。");
+  </script>
+</body>
+</html>
